@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.concurrent.RejectedExecutionException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,5 +60,12 @@ class FallbackSummaryGeneratorTest {
         assertThrows(NullPointerException.class, () -> generator.summarize("正文"));
     }
 
-
+    @Test
+    @DisplayName("摘要服务应该在线程池关闭后抛出RejectedExecutionException")
+    void summarize_afterShutdown_shouldReject(){
+        SummaryGenerator primary = text -> "正常结果";
+        FallbackSummaryGenerator generator = new FallbackSummaryGenerator(primary, local, Duration.ofSeconds(1));
+        generator.shutdown();
+        assertThrows(RejectedExecutionException.class, () -> generator.summarize("a"));
+    }
 }

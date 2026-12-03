@@ -1,6 +1,9 @@
 package com.mark.reader.ai;
 
 import com.mark.reader.exception.SummaryUnavailableException;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -47,6 +50,9 @@ public final class FallbackSummaryGenerator implements SummaryGenerator {
      */
     private final ExecutorService executor;
 
+    private static final Logger log = LoggerFactory.getLogger(FallbackSummaryGenerator.class);
+
+
     /**
      * @param primary  主生成器，通常是远程模型调用
      * @param fallback 兜底生成器，通常是纯本地实现
@@ -83,6 +89,7 @@ public final class FallbackSummaryGenerator implements SummaryGenerator {
         try {
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
+            log.warn("摘要主调用超时,等待上限{}ms,已降级到本地摘要", timeout.toMillis());
             // 不再等待，走降级；cancel 只是发中断信号，不保证底层请求真的停下
             future.cancel(true);
             return fallback.summarize(text);
@@ -91,6 +98,7 @@ public final class FallbackSummaryGenerator implements SummaryGenerator {
             Throwable cause = e.getCause();
             if (cause instanceof SummaryUnavailableException) {
                 // primary 明确报告「我不可用」，这是唯一允许降级的业务异常
+                log.warn("摘要服务不可用,因为: {}", cause.getMessage());
                 return fallback.summarize(text);
             }
             if (cause instanceof RuntimeException runtimeException) {
@@ -104,9 +112,27 @@ public final class FallbackSummaryGenerator implements SummaryGenerator {
             // 兜住理论上不会出现的其他受检异常，标记为不可用但保留根因
             throw new SummaryUnavailableException("primary 抛出未预期异常", cause);
         } catch (InterruptedException e) {
+            log.warn("summarize被中断");
             // 恢复中断标记，否则调用方之后再也感知不到「该停了」
             Thread.currentThread().interrupt();
             return fallback.summarize(text);
+        }
+    }
+
+    @PreDestroy
+    public void shutdown(){
+        //先温和终止
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(5,TimeUnit.SECONDS)) {
+                //超过5秒不关闭,直接强制关闭
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            //等待期间当前线程被中断，直接强制关闭
+            executor.shutdownNow();
+            //恢复中断标记
+            Thread.currentThread().interrupt();
         }
     }
 }
