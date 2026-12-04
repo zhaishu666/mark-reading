@@ -103,6 +103,5 @@ public class SummaryServiceTest {
         assertThrows(BookNotFoundException.class, () -> service.summarizeBook(999L));
         assertEquals(0, generator.inputs.size());
     }
-
 }
 

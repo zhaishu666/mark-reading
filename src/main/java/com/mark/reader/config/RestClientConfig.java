@@ -5,6 +5,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+
 /**
  * HTTP 客户端配置：统一网络调用的超时策略。
  * <p>
@@ -23,7 +25,7 @@ public class RestClientConfig {
      * 两个超时值刻意不对称：
      * <ul>
      *   <li>连接超时 3 秒：连不上说明网络或服务地址有问题，没必要让用户干等；</li>
-     *   <li>读超时 100 秒：大模型推理耗时远高于普通接口，设得太短会在模型刚开始输出时就断开，
+     *   <li>读超时 10 秒：大模型推理耗时远高于普通接口，设得太短会在模型刚开始输出时就断开，
      *       白白浪费一次请求。注意 {@code FallbackSummaryGenerator} 的 3 秒只决定用户等多久后
      *       拿到本地摘要，并不真正中断底层请求（见其类注释），所以读超时才是请求本身的上限。</li>
      * </ul>
@@ -33,8 +35,8 @@ public class RestClientConfig {
     @Bean
     public RestClient.Builder restClientBuilder(){
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(3000);
-        factory.setReadTimeout(100000);
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(10));
         return RestClient.builder().requestFactory(factory);
     }
 }

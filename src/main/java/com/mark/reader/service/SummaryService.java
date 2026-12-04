@@ -17,6 +17,7 @@ public class SummaryService {
 
     private final SummaryGenerator summaryGenerator;
 
+    private static final int MAX_TEXT_LENGTH = 8000;
 
     public SummaryService(BookService bookService, ExcerptService excerptService, SummaryGenerator summaryGenerator){
         this.bookService = Objects.requireNonNull(bookService, "bookService 不能为null ");
@@ -46,6 +47,17 @@ public class SummaryService {
             String content = excerpt.getContent() == null ? "" : excerpt.getContent();
             lines.add((i + 1) + "." + page + "|" + content);
         }
-        return String.join("\n", lines);
+        return truncate(String.join("\n", lines));
+    }
+
+    private String truncate(String text){
+        if(text.length() <= MAX_TEXT_LENGTH){
+            return text;
+        }
+        int end = MAX_TEXT_LENGTH;
+        if(Character.isHighSurrogate(text.charAt(end-1))){
+            end--;
+        }
+        return text.substring(0, end) + "\n...(内容过长,已截断,原始长度: " + text.length() + "字符";
     }
 }

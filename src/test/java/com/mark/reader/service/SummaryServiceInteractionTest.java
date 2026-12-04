@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -56,6 +57,7 @@ public class SummaryServiceInteractionTest {
         assertTrue(prompt.contains("三体"), "应包含书名");
         assertTrue(prompt.contains("给文明以岁月,而不是给岁月以文明"), "应包含书摘内容");
         assertTrue(prompt.contains("共1条书摘"), "应包含条数");
+        assertFalse(prompt.contains("已截断"), "短文本不应出现截断提示");
     }
 
     @Test
@@ -75,5 +77,29 @@ public class SummaryServiceInteractionTest {
 
         assertThrows(BookNotFoundException.class, () -> summaryService.summarizeBook(9999L));
         verifyNoInteractions(generator);
+    }
+
+    @Test
+    @DisplayName("书摘总量超过上限时，传给生成器的文本会被截断")
+    void summarize_long_text_is_truncated(){
+        // 100 条 × 200 字 = 20000 字符，远超 8000 上限
+        List<Excerpt> many = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            many.add(new Excerpt(1L, "x".repeat(200), i, List.of()));
+        }
+
+        when(bookService.getById(1L)).thenReturn(new Book("厚书", "某人", 0));
+        when(excerptService.listByBook(1L)).thenReturn(many);
+        when(generator.summarize(anyString())).thenReturn("摘要结果");
+
+        summaryService.summarizeBook(1L);
+
+        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+        verify(generator).summarize(captor.capture());
+        String prompt = captor.getValue();
+
+        assertTrue(prompt.length() <= 8200,
+                "截断后长度应在 8000 附近，实际 = " + prompt.length());
+        assertTrue(prompt.contains("已截断"), "应带截断提示");
     }
 }
