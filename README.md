@@ -197,14 +197,14 @@ v0.1.0 是在系统学习 Spring 之前完成的，因此选择了零第三方�
 
 这一节记录**主动不做的**和**已知做不好的**，全部来自实际运行，不是设想。
 
-### 1. HTTP 层没有超时
+### 1. HTTP 层设超时
 
-Spring AI 2.0.3 的 DeepSeek 配置元数据里没有任何 timeout 属性，客户端用的是默认值。
-后果：网络异常时请求线程会挂到 TCP 自身超时（数十秒），期间**无法被中断**。
-缓解：调用方 `FallbackSummaryGenerator` 有 3 秒超时，保证**用户不等**，但**不保证线程结束**。
-真正的中断要在 HTTP 客户端上配 connect / read timeout，尚未实现。
+原来Spring AI 2.0.3的配置元数据里没有timeout属性,客户端用默认值,网络异常时线程会挂到TCP自身超时.
+现在自定义RestClient.Builder Bean解决---自动配置用
+restClientBuilderProvider.getIfAvailable(...)取值,容器里有就用我们的.
+连接超时3秒,读超时10秒,见config/RestClientConfig
 
-### 2. 客户端线程不由容器关闭
+### 2. 客户端线程不由容器关闭(已修复)
 
 Spring AI 内部会创建 Reactor Netty 客户端，`DeepSeekApi` 没有实现 `AutoCloseable`，容器关闭时不会释放它。
 用 `mvn exec:java` 启动时，`main` 返回后 Maven 还要等这些线程退出，表现为「程序已经显示退出，却卡十几秒」。
@@ -215,28 +215,58 @@ Spring AI 内部会创建 Reactor Netty 客户端，`DeepSeekApi` 没有实现 `
 mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 ```
 
-打包运行不受影响。根本修法是给 `FallbackSummaryGenerator` 加 `shutdown()` 并在 `@Bean(destroyMethod=...)` 里挂上，或改用 fat jar 启动。
+`FallbackSummaryGenerator` 加了 `@PreDestroy shutdown()`：先 `shutdown()` 温和等待 5 秒，超时再 shutdownNow()。
+`mvn exec:java` 仍需 `-Dexec.cleanupDaemonThreads=false`，因为卡住的是 Spring AI 内部的 Netty 线程，不归我们管。
 
-### 3. 降级是静默的（待补）
+### 3. 降级是静默的（已修复）
 
-降级发生时只有返回值带 `【本地摘要】` 前缀，**日志里没有任何记录**。
-线上这等于「出了问题没人知道」。计划补一条 WARN，带上降级原因与异常类型。
+原本降级发生时只有返回值带 `【本地摘要】` 前缀，**日志里没有任何记录**。
+
+现: 三个降级分支各加一条 WARN：超时（带阈值毫秒数）、服务不可用（带 cause message）、被中断。
 
 ### 4. 没有缓存
 
 同一本书连续请求摘要会重复调用模型（重复计费）。计划按「书摘内容指纹」缓存，并在书摘增删时失效。
 
-### 5. 没有评测集
+### 5. 评测级已有,尚未跑分
 
-摘要质量目前只能人工看一眼，没有可复现的评分。计划准备 10–20 条书摘样本 + 人工参考答案，固定 prompt 跑一遍做对比。
+`src/test/resources/summary-eval.tsv` 共 10 条，覆盖叙事、论述、技术、情感、中英混排五种类型，每条标注 3–5 个“读过原文才知道”的关键词。
+尚未实际运行，因为会消耗 API 额度。
 
 ### 6. 只支持单轮、非流式
 
 一次调用一次响应，没有多轮上下文、没有流式输出。CLI 场景够用，接 Web 层时再评估。
 
-### 7. 摘要输入受模型上下文长度限制
+### 7. 摘要输入受模型上下文长度限制(已修复)
 
-当前把一本书的**全部**书摘一次性拼进 prompt，没有截断策略。书摘很多的书会超长。计划按 token 预算分块摘要再合并。
+`SummaryService.truncate` 在拼接后截断到 8000 字符，末尾追加截断说明。
+截断位置会检查 `Character.isHighSurrogate`，避免把 emoji 劈成两半。
+按 token 预算分块摘要再合并的方案留到 v0.3。
+
+## 摘要质量评测
+
+评测集：`src/test/resources/summary-eval.tsv`，10 条，tab 分隔，三列 `book / content / keywords`。
+
+### 怎么跑
+
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false
+菜单选摘要，逐条粘贴 content 列。
+
+### 怎么打分
+
+| 指标 | 算法 |
+| --- | --- |
+| 关键词命中率 | 摘要中出现的关键词数 / 该条关键词总数 |
+| 可用性 | 人工 1–5 分：说人话、无编造、保留关键实体 |
+
+关键词选取标准：**读过原文才知道的词**。“一个关于外星人的故事”这种营销号也能写的词不算。
+
+### 当前结果
+
+| 版本 | 命中率 | 平均可用性 | 备注 |
+| --- | --- | --- | --- |
+| v0.2 | 待跑 | 待跑 | 等 API 额度允许时补 |
+
 
 ## 数据文件
 
