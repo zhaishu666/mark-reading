@@ -107,7 +107,7 @@ public class SemanticSearchService {
         }
         String text = sb.toString();
         // 截断到上限，控制 embedding 的输入长度
-        return text.length() < 2000 ? text : text.substring(0, PROFILE_MAX_CHARS);
+        return text.length() < PROFILE_MAX_CHARS ? text : text.substring(0, PROFILE_MAX_CHARS);
     }
 
     /**
@@ -118,7 +118,7 @@ public class SemanticSearchService {
      * 如果构建过程中抛异常，index 仍为空，下次调用会重试。
      */
     private List<BookVector> index(){
-        List<BookVector> current = index;
+        List<BookVector> current = index;  // null = 未建；List.of() = 已建但书库为空
         if(!current.isEmpty()){
             return current;  //建好了直接返回(无锁快路径)
         }
@@ -199,7 +199,7 @@ public class SemanticSearchService {
      */
     public void invalidate() {
         synchronized (this) {
-            index = List.of();
+            index = null;
         }
     }
 }

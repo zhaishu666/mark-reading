@@ -5,11 +5,14 @@
 #
 
 
-# 用于BookRepository和ExcerptRepository的配置时扫描data包的保存的书本信息
+# 用于BookRepository和ExcerptRepository的配置时扫描data包的保存的书本信息及向量化服务使用
 mark:
   reader:
-    data-dir: data
-
+    data-dir: ${MARK_DATA_DIR:data}
+    embedding:
+      base-url: https://api.siliconflow.cn/v1
+      api-key: ${SILICONFLOW_API_KEY:}
+      model: BAAI/bge-m3
 
 spring:
   ai:

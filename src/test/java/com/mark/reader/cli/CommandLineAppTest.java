@@ -1,15 +1,13 @@
 package com.mark.reader.cli;
 
+import com.mark.reader.ai.EmbeddingClient;
 import com.mark.reader.model.Book;
 import com.mark.reader.model.Excerpt;
 import com.mark.reader.repository.BookRepository;
 import com.mark.reader.repository.ExcerptRepository;
 import com.mark.reader.repository.file.FileBookRepository;
 import com.mark.reader.repository.file.FileExcerptRepository;
-import com.mark.reader.service.BookService;
-import com.mark.reader.service.ExcerptService;
-import com.mark.reader.service.StatisticsService;
-import com.mark.reader.service.SummaryService;
+import com.mark.reader.service.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +48,8 @@ class CommandLineAppTest {
     /** 书摘仓储，测试中可直接用来准备数据或校验结果 */
     private ExcerptRepository excerptRepository;
 
+    private EmbeddingClient embeddingClient;
+
     /**
      * 每个用例前重建仓储，保证测试之间完全隔离。
      */
@@ -58,6 +58,7 @@ class CommandLineAppTest {
         // 两个仓储共用同一个临时数据目录
         bookRepository = new FileBookRepository(tempDir);
         excerptRepository = new FileExcerptRepository(tempDir);
+
     }
 
     /**
@@ -71,9 +72,11 @@ class CommandLineAppTest {
         ExcerptService excerptService = new ExcerptService(excerptRepository, bookRepository, FIXED_CLOCK);
         // 摘要用假生成器：CLI 测试不关心摘要内容，只关心"调到了、打出来了"
         SummaryService summaryService = new SummaryService(bookService, excerptService, text -> "测试摘要");
+        SemanticSearchService semanticSearchService = new SemanticSearchService(bookService, excerptService, new FakeEmbeddingClient());
 
         return new CommandLineApp(io, bookService, excerptService,
-                new StatisticsService(bookRepository, excerptRepository), summaryService);
+                new StatisticsService(bookRepository, excerptRepository),
+                summaryService, semanticSearchService);
     }
 
     /**
@@ -389,4 +392,17 @@ class CommandLineAppTest {
 
         assertTrue(io.output().contains("测试摘要"));
     }
+
+    @Test
+    @DisplayName("菜单：按描述找书打印书名")
+    void menu_semantic_search_prints_titles() {
+        Book book = prepareBook("三体", 300);
+        prepareExcerpt(book.getId(), "黑暗森林里每个文明都是带枪的猎人", 0);
+        FakeConsoleIO io = new FakeConsoleIO("6", "外星人", "0");   // 模糊查找 → 描述 → 退出
+
+        newApp(io).run();
+
+        assertTrue(io.output().contains("三体"));
+    }
+
 }

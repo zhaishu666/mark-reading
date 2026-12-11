@@ -1,9 +1,6 @@
 package com.mark.reader.config;
 
-import com.mark.reader.ai.AiSummaryGenerator;
-import com.mark.reader.ai.FallbackSummaryGenerator;
-import com.mark.reader.ai.LocalSummaryGenerator;
-import com.mark.reader.ai.SummaryGenerator;
+import com.mark.reader.ai.*;
 import com.mark.reader.cli.CommandLineApp;
 import com.mark.reader.cli.ConsoleIO;
 import com.mark.reader.cli.ConsoleIOImpl;
@@ -11,10 +8,7 @@ import com.mark.reader.repository.BookRepository;
 import com.mark.reader.repository.ExcerptRepository;
 import com.mark.reader.repository.file.FileBookRepository;
 import com.mark.reader.repository.file.FileExcerptRepository;
-import com.mark.reader.service.BookService;
-import com.mark.reader.service.ExcerptService;
-import com.mark.reader.service.StatisticsService;
-import com.mark.reader.service.SummaryService;
+import com.mark.reader.service.*;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -146,6 +140,8 @@ public class AppConfig {
      * @param bookService       书籍服务
      * @param excerptService    书摘服务
      * @param statisticsService 统计服务
+     * @param summaryService    书摘服务
+     * @param semanticSearchService 模糊查询服务
      * @return 命令行应用实例
      */
     @Bean
@@ -153,8 +149,9 @@ public class AppConfig {
                                          BookService bookService,
                                          ExcerptService excerptService,
                                          StatisticsService statisticsService,
-                                         SummaryService summaryService){
-        return new CommandLineApp(consoleIO, bookService, excerptService, statisticsService, summaryService);
+                                         SummaryService summaryService,
+                                         SemanticSearchService semanticSearchService){
+        return new CommandLineApp(consoleIO, bookService, excerptService, statisticsService, summaryService, semanticSearchService);
     }
 
     @Bean
@@ -172,4 +169,13 @@ public class AppConfig {
                                          SummaryGenerator summaryGenerator) {
         return new SummaryService(bookService, excerptService, summaryGenerator);
     }
+
+    @Bean
+    public SemanticSearchService semanticSearchService(
+            BookService bookService,
+            ExcerptService excerptService,
+            EmbeddingClient embeddingClient) {
+        return new SemanticSearchService(bookService, excerptService, embeddingClient);
+    }
+
 }

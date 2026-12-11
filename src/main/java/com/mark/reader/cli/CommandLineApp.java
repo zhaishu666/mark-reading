@@ -7,10 +7,7 @@ import com.mark.reader.model.Book;
 import com.mark.reader.model.Excerpt;
 import com.mark.reader.model.OverallStats;
 import com.mark.reader.model.ReadingStats;
-import com.mark.reader.service.BookService;
-import com.mark.reader.service.ExcerptService;
-import com.mark.reader.service.StatisticsService;
-import com.mark.reader.service.SummaryService;
+import com.mark.reader.service.*;
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
 
@@ -34,7 +31,7 @@ public class CommandLineApp {
     private static final int MENU_MIN = 0;
 
     /** 菜单里允许输入的最大选项值 */
-    private static final int MENU_MAX = 5;
+    private static final int MENU_MAX = 6;
 
     /** 页数未知时允许录入的页码上限，防止用户手滑敲出天文数字 */
     private static final int MAX_PAGE_INPUT = 100_000;
@@ -57,6 +54,8 @@ public class CommandLineApp {
 
     /** 字段摘要服务*/
     private final SummaryService summaryService;
+    /** 模糊查找服务*/
+    private final SemanticSearchService semanticSearchService;
 
     /**
      * 构造函数，注入界面所需的全部依赖。
@@ -65,12 +64,15 @@ public class CommandLineApp {
      * @param bookService       书籍业务服务
      * @param excerptService    书摘业务服务
      * @param statisticsService 统计业务服务
+     * @param summaryService    书摘业务服务
+     * @param semanticSearchService 查询业务服务
      */
     public CommandLineApp(ConsoleIO io,
                           BookService bookService,
                           ExcerptService excerptService,
                           StatisticsService statisticsService,
-                          SummaryService summaryService) {
+                          SummaryService summaryService,
+                          SemanticSearchService semanticSearchService) {
         // 保存输入输出通道
         this.io = io;
         // 保存书籍服务
@@ -81,6 +83,8 @@ public class CommandLineApp {
         this.statisticsService = statisticsService;
         //
         this.summaryService = summaryService;
+
+        this.semanticSearchService = semanticSearchService;
     }
 
     /**
@@ -118,6 +122,8 @@ public class CommandLineApp {
                     case 4 -> handleShowStatistics();
 
                     case 5 -> handleSummarize();
+
+                    case 6 -> handleSemanticSearch();
                     // 其余取值已被 readInt 的范围校验挡住，这里只是防御性分支
                     default -> io.printLine("暂不支持该操作。");
                 }
@@ -171,6 +177,8 @@ public class CommandLineApp {
         Book book = bookService.addBook(title, author, totalPages);
         // 提示成功并回显关键信息
         io.printLine("添加成功：《" + book.getTitle() + "》 编号 " + book.getId());
+        // 清除之前的semantic缓存
+        semanticSearchService.invalidate();
     }
 
     /**
@@ -218,6 +226,7 @@ public class CommandLineApp {
         Excerpt excerpt = excerptService.addExcerpt(book.getId(), content, page, splitTags(tagLine));
         // 提示成功并回显编号
         io.printLine("记录成功：《" + book.getTitle() + "》 书摘编号 " + excerpt.getId());
+        semanticSearchService.invalidate();
     }
 
     /**
@@ -447,5 +456,28 @@ public class CommandLineApp {
         io.printLine("");
         io.printLine("【摘要】《" + books.get(index - 1).getTitle() + "》");
         io.printLine(summarized);
+    }
+
+    private void handleSemanticSearch(){
+        String description = io.readLine("请输入你要查询的书籍,支持剧情,角色等模糊查询");
+        if (description == null) {
+            return;
+        }
+
+        // 取回最相似的 5 本；描述为空时服务层会抛 ValidationException，由 run() 统一打印
+        List<SemanticSearchService.SearchHit> hits =
+                semanticSearchService.search(description, 5);
+        if (hits.isEmpty()) {
+            io.printLine("没有找到相关的书籍。");
+            return;
+        }
+
+        io.printLine("");
+        io.printLine("【与你描述最相似的 5 本】");
+        for (int i = 0; i < hits.size(); i++) {
+            SemanticSearchService.SearchHit hit = hits.get(i);
+            io.printLine((i + 1) + ". 《" + hit.title() + "》 相似度 "
+                    + String.format("%.3f", hit.score()));
+        }
     }
 }

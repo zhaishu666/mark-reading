@@ -30,8 +30,8 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- JUnit 5 版本号，抽成属性便于日后统一升级 -->
         <junit.version>5.10.2</junit.version>
-        <!-- JaCoCo 版本号，抽成属性便于统一升级 -->
-        <jacoco.version>0.8.12</jacoco.version>
+        <!-- JaCoCo 版本号，抽成属性便于统一升级；0.8.14+ 才支持 JDK 25 的 class 文件版本 69 -->
+        <jacoco.version>0.8.14</jacoco.version>
     </properties>
 
     <dependencyManagement>

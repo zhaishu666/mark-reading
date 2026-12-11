@@ -2,15 +2,13 @@ package com.mark.reader.ai;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.mark.reader.exception.EmbeddingUnavailableException;
-import com.networknt.org.apache.commons.validator.routines.DomainValidator;
-import org.springframework.ai.embedding.EmbeddingRequest;
-import org.springframework.ai.embedding.EmbeddingResponse;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 
@@ -27,8 +25,6 @@ import java.util.List;
  * <p>
  * 类底部的 {@code EmbeddingRequest}/{@code EmbeddingResponse} 不是 Spring AI 的类型，
  * 而是本类声明的“线上协议 DTO”：组件名直接对应 JSON 字段名，不能随意改名。
- * 文件顶部 import 的 Spring AI 同名类型在类体内部会被嵌套 record 遮蔽，实际未被使用，
- * 因此 {@code new EmbeddingRequest(model, slice)} 调用的是本类的 record 构造器。
  */
 public class SiliconFlowEmbeddingClient implements EmbeddingClient {
 
@@ -53,7 +49,7 @@ public class SiliconFlowEmbeddingClient implements EmbeddingClient {
      */
     @Override
     public float[] embed(String text) {
-        if (text == null || text.isEmpty()) {
+        if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("待向量化的文本不能为空");
         }
         return embedBatch(List.of(text)).get(0);
@@ -117,9 +113,11 @@ public class SiliconFlowEmbeddingClient implements EmbeddingClient {
         }
         // 6. 当前按服务端返回顺序收集，没有按 Item.index 排序。
         //    OpenAI 兼容接口通常按 index 升序返回，但协议并不保证；
-        //    如果线上出现乱序，应改成按 index 排序后再 add（TODO：先记录，暂不处理）。
-        List<float[]> vectors = new ArrayList<>(slice.size());
-        for (EmbeddingResponse.Item item : response.data()){
+        //    如果线上出现乱序，应改成按 index 排序后再 add（TODO：已处理 ）
+        List<EmbeddingResponse.Item> items = new ArrayList<>(response.data());
+        items.sort(Comparator.comparingInt(EmbeddingResponse.Item::index));
+        List<float[]> vectors = new ArrayList<>(items.size());
+        for (EmbeddingResponse.Item item : items){
             vectors.add(item.embedding());
         }
         return vectors;
@@ -134,6 +132,8 @@ public class SiliconFlowEmbeddingClient implements EmbeddingClient {
      * 不能写成 Spring AI 的 {@code inputs/options}。
      */
     public record EmbeddingRequest(String model, List<String> input){}
+    // 这里专门用record来自动生成model和input的方法,及构造器,equals,hashcode等;特点: 不可变、隐式final
+    // 原因: 请求/响应 DTO的生命周期很短,不需要可变;并且省的写构造器哪些内容了
 
     /**
      * {@code /embeddings} 的响应体（线上协议 DTO）。
