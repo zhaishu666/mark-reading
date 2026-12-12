@@ -253,6 +253,7 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 截断位置会检查 `Character.isHighSurrogate`，避免把 emoji 劈成两半。
 按 token 预算分块摘要再合并的方案留到 v0.3。
 
+
 ## 摘要质量评测
 
 评测集：`src/test/resources/summary-eval.tsv`，10 条，tab 分隔，三列 `book / content / keywords`。
@@ -276,6 +277,43 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 | 版本 | 命中率 | 平均可用性 | 备注 |
 | --- | --- | --- | --- |
 | v0.2 | 待跑 | 待跑 | 等 API 额度允许时补 |
+
+
+## 语义检索评测
+
+评测集：`src/test/resources/search-eval.tsv`，12 条（10 正样本 + 2 负样本），tab 分隔两列 `query / expectedTitle`。
+
+### 怎么跑
+
+$env:SILICONFLOW_API_KEY = "pk-..."
+mvn -B test -Dtest=SemanticSearchEvalTest
+
+### 指标
+
+| 指标 | 定义 |
+| --- | --- |
+| Top-5 命中率 | 期望书名出现在前 5 名 |
+| Top-1 准确率 | 期望书名排第一 |
+| 负样本 Top-1 | 书库里没有对应书时的最高分，用来判断能否设阈值 |
+
+### 当前结果（2026-12-12）
+
+| 指标 | 结果 |
+| --- | --- |
+| Top-5 命中率 | 10/10 = 100% |
+| Top-1 准确率 | 9/10 = 90% |
+| 正样本相似度范围 | 0.560 – 0.729 |
+| 负样本 Top-1 | 0.446 / 0.451 |
+
+### 已知失败案例
+
+「外星文明要来了，有人提出黑暗森林理论」→ 期望《三体》，实际第 2，第一是《基地》0.560。
+两本书的画像都涉及「文明存亡 + 预测」，纯向量检索无法用专有名词区分。
+
+### 为什么没有设分数阈值
+
+正样本最低 0.560、负样本最高 0.451，只差 0.109。设 0.5 会在换个查询时误杀。
+所以只做 Top-K 排序，不设门槛。
 
 
 ## 数据文件
