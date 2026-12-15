@@ -117,6 +117,7 @@ public class SiliconFlowEmbeddingClient implements EmbeddingClient {
         List<EmbeddingResponse.Item> items = new ArrayList<>(response.data());
         items.sort(Comparator.comparingInt(EmbeddingResponse.Item::index));
         List<float[]> vectors = new ArrayList<>(items.size());
+
         for (EmbeddingResponse.Item item : items){
             vectors.add(item.embedding());
         }

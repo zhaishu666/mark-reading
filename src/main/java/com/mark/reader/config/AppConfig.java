@@ -9,11 +9,13 @@ import com.mark.reader.repository.ExcerptRepository;
 import com.mark.reader.repository.file.FileBookRepository;
 import com.mark.reader.repository.file.FileExcerptRepository;
 import com.mark.reader.service.*;
+import com.mark.reader.web.BookController;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -37,6 +39,7 @@ import java.time.Duration;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableAutoConfiguration
+@Import({EmbeddingConfig.class, RestClientConfig.class})
 public class AppConfig {
 
     /**
@@ -178,4 +181,8 @@ public class AppConfig {
         return new SemanticSearchService(bookService, excerptService, embeddingClient);
     }
 
+    @Bean
+    public BookController bookController(BookService bookService) {
+        return new BookController(bookService);
+    }
 }
