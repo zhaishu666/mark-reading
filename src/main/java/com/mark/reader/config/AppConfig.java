@@ -10,6 +10,9 @@ import com.mark.reader.repository.file.FileBookRepository;
 import com.mark.reader.repository.file.FileExcerptRepository;
 import com.mark.reader.service.*;
 import com.mark.reader.web.BookController;
+import com.mark.reader.web.GlobalExceptionHandler;
+import com.mark.reader.web.SearchController;
+import com.mark.reader.web.SummaryController;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -182,7 +185,23 @@ public class AppConfig {
     }
 
     @Bean
-    public BookController bookController(BookService bookService) {
-        return new BookController(bookService);
+    public BookController bookController(BookService bookService, ExcerptService excerptService) {
+        return new BookController(bookService, excerptService);
     }
+
+    @Bean
+    public GlobalExceptionHandler globalExceptionHandler() {
+        return new GlobalExceptionHandler();
+    }
+
+    @Bean
+    public SummaryController summaryController(SummaryService summaryService) {
+        return new SummaryController(summaryService);
+    }
+
+    @Bean
+    public SearchController searchController(SemanticSearchService semanticSearchService) {
+        return new SearchController(semanticSearchService);
+    }
+
 }
