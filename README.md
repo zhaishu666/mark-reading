@@ -11,7 +11,7 @@
 mvn -B compile
 
 # 运行测试（交付前必须全绿）
-# 当前 152 条：150 条常驻执行 + 2 条集成测试（未设 SILICONFLOW_API_KEY 时自动跳过）
+# 当前 151 条：149 条常驻执行 + 2 条集成测试（未设 SILICONFLOW_API_KEY 时自动跳过）
 mvn -B test
 
 # 直接运行（开发期）
@@ -73,10 +73,10 @@ java -jar target/mark-reader-0.1.0.jar
 - [x] 语义检索：问题描述 → BGE-M3 向量 → 与每本书一个向量算余弦，返回 Top-K（CLI 菜单第 6 项 / `GET /api/search`）
 - [x] HTTP 接口（4 个）：书籍列表、某书书摘、书摘摘要、语义检索；`BookNotFound` → 404、`ValidationException` → 400
 - [x] 语义检索评测：12 条（10 正 + 2 负），Top-5 10/10、Top-1 9/10（见下方「语义检索评测」）
-- [x] 依赖不可用映射：`EmbeddingUnavailableException` → 503（缺 key / 服务不可达 / 返回为空）
 
 规划中：
 
+- [ ] Embedding 不可用映射为 503（当前返回 500）
 - [ ] Redis 缓存（Cache Aside）、前端页面
 - [ ] 多用户数据隔离（索引为进程内全局共享，检索后按用户过滤）、鉴权
 - [ ] Web 层自动化测试、部署与压测数字
@@ -94,8 +94,8 @@ java -jar target/mark-reader-0.1.0.jar
 | POST | `/api/summaries` | 请求体 `{"bookId": 1}` | `{"summary": "..."}` |
 | GET | `/api/search` | `q`（必填）、`topK`（默认 5） | `[{"title":"...","score":0.61}]`，按相似度降序 |
 
-异常映射在 `web/GlobalExceptionHandler`：`BookNotFoundException` → 404，`ValidationException` → 400，
-`EmbeddingUnavailableException` → 503（向量化不可用：缺 key / 服务不可达 / 返回为空）。
+异常映射在 `web/GlobalExceptionHandler`：`BookNotFoundException` → 404，`ValidationException` → 400；
+`EmbeddingUnavailableException` 尚未映射，缺 key 时检索目前返回 500（已列入规划）。
 
 ## 环境要求
 
@@ -162,7 +162,7 @@ src/main/java/com/mark/reader/
 │  ├─ BookController.java       GET /api/books、GET /api/books/{bookId}/excerpts
 │  ├─ SummaryController.java    POST /api/summaries
 │  ├─ SearchController.java     GET /api/search?q=&topK=
-│  └─ GlobalExceptionHandler.java  404 / 400 / 503 映射
+│  └─ GlobalExceptionHandler.java  404 / 400 映射（EmbeddingUnavailableException 尚未映射）
 ├─ service/                     业务层：校验与业务规则
 │  ├─ BookService.java
 │  ├─ ExcerptService.java
@@ -296,16 +296,16 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 截断位置会检查 `Character.isHighSurrogate`，避免把 emoji 劈成两半。
 按 token 预算分块摘要再合并的方案留到 v0.3。
 
-### 8. Web 层测试只有映射契约单测
+### 8. Web 层没有自动化测试
 
-新增了 `GlobalExceptionHandlerTest`（断言异常类型 → 状态码 + `ErrorBody`），但 4 个接口本身没有 MockMvc / 容器级测试，只做过手动 curl 验证。
+4 个接口只做过手动验证（`GET /api/books`、`GET /api/books/999/excerpts` → 404 等），`src/test/java` 里没有 `web` 包测试。
 另外没有「启动容器」的冒烟测试：曾出现 `EmbeddingConfig` 漏 `@Import` 时 150 条测试全部通过、启动才失败的情况。
 
-### 9. Embedding 不可用映射为 503（已修复）
+### 9. Embedding 不可用尚未映射为 503
 
-原先 `EmbeddingUnavailableException` 未映射，缺 `SILICONFLOW_API_KEY` 调用 `/api/search` 落到默认 500。
-现已精确映射为 503 + `{"code":503,"message":"..."}`（如「向量化未启用：缺少 SILICONFLOW_API_KEY」）。
-不加 `@ExceptionHandler(Exception.class)` 兜底：那会吞掉 Spring 自带的 400（实测空 `q` 仍返回 400「查询描述不能为空」）。
+`GlobalExceptionHandler` 只处理 `BookNotFoundException`（404）与 `ValidationException`（400）；
+缺 `SILICONFLOW_API_KEY` 调用 `/api/search` 时 `EmbeddingUnavailableException` 落到默认 500。
+不加 `@ExceptionHandler(Exception.class)` 兜底：那会吞掉 Spring 自带的 400。
 
 ### 10. 单用户、无鉴权
 
@@ -425,14 +425,13 @@ id	bookId	content	page	tags	createdAt
 
 v0.2 的推进顺序（每一步都以「测试全绿 + 可手动验证」为完成标准）：
 
-1. 引入 Spring Boot 容器接管装配 —— 验收：`service` / `repository` 的 `git diff` 为空，测试全绿（当前 152 条：150 执行 + 2 跳过）
+1. 引入 Spring Boot 容器接管装配 —— 验收：`service` / `repository` 的 `git diff` 为空，测试全绿（当前 151 条：149 执行 + 2 跳过）
 2. 摘要降级骨架（`SummaryGenerator` + 本地实现 + 装饰器）—— 验收：5 条纯 JUnit 用例，改坏实现能精确变红
 3. ChatModel 适配器 + `SummaryService` 拼装 —— 验收：错 key 走降级、真 key 出摘要
 4. CLI 入口（菜单第 5 项）—— 验收：能从菜单触发并看到结果
 5. 摘要治理补齐：两层超时（HTTP connect 3s / read 10s + 外层 3s `Future.get`）、降级 WARN 日志、线程池 `@PreDestroy` 关闭、8000 字符截断
 6. 语义检索：`EmbeddingClient` + 硅基流动 BGE-M3（`RestClient` 直连）+ 余弦 Top-K + 12 条评测（Top-5 10/10、Top-1 9/10）
 7. Web 化初版：4 个 REST 接口 + `GlobalExceptionHandler`（404 / 400）；`AppConfig` 逐一手工注册控制器
-8. 异常映射补齐：`EmbeddingUnavailableException` → 503 + 统一 `ErrorBody`；实测缺 key 检索返回 503，空 `q` 仍返回 400
 
 当前待办见上方「功能 → 规划中」与「已知边界」。
 
