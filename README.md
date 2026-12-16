@@ -2,7 +2,7 @@
 
 个人阅读与书摘管理应用——记录书籍、摘抄书摘、查询与统计。
 
-当前为 **v0.1.0 命令行版**：纯 Java 实现，不依赖任何第三方运行时库，用文本文件保存数据。
+当前为 **v0.1.0 命令行版 + v0.2 进行中**：命令行交互（CLI）与 4 个 HTTP 接口并存，数据仍用文本文件保存；v0.2 在其上接入 Spring Boot 4、AI 摘要与语义检索。
 
 ## 快速开始
 
@@ -11,6 +11,7 @@
 mvn -B compile
 
 # 运行测试（交付前必须全绿）
+# 当前 151 条：149 条常驻执行 + 2 条集成测试（未设 SILICONFLOW_API_KEY 时自动跳过）
 mvn -B test
 
 # 直接运行（开发期）
@@ -20,6 +21,9 @@ mvn -B exec:java
 mvn -B package
 java -jar target/mark-reader-0.1.0.jar
 ```
+
+启动后容器同时以 Tomcat（默认 8080）提供 `/api/*` 接口，终端进入 CLI 菜单。
+未设置 `SILICONFLOW_API_KEY` / `DEEPSEEK_API_KEY` 也能启动：向量化或摘要不可用，其余功能正常。
 
 程序启动后进入交互式菜单：
 
@@ -48,10 +52,10 @@ java -jar target/mark-reader-0.1.0.jar
 ## 技术栈
 
 - v0.1.0：Java 17 + Maven + JUnit 5 + TSV 文件持久化，**运行时零第三方依赖**
-- v0.2（进行中）：在上面加了 Spring Boot 4.0.8 与 Spring AI 2.0.3（DeepSeek）
-  - 已接入：容器装配（业务层零改动）、超时降级、本地兜底、CLI 摘要入口
-  - 未完成：本地缓存、评测集
-- 依赖边界没有变：`model` / `repository` / `service` / `cli` 里**没有一行 Spring 代码**，装配集中在 `config/AppConfig`
+- v0.2（进行中）：Spring Boot 4.0.8 + Spring Web MVC 7.0.9（REST 接口）+ Spring AI 2.0.3（DeepSeek 摘要）+ 硅基流动 BGE-M3（`RestClient` 直连）
+  - 已接入：容器装配（业务层零改动）、摘要超时降级 / 本地兜底 / 线程池关闭 / 8000 字符截断、语义检索（12 条评测）、4 个 REST 接口 + 全局异常映射（404 / 400）
+  - 未完成：Redis 缓存、前端页面、多用户数据隔离、Web 层自动化测试、部署与压测
+- 依赖边界：`model` / `repository` / `service` 里没有 Spring 代码；`web`、`config` 与 `ai` 适配器（`AiSummaryGenerator`、`SiliconFlowEmbeddingClient`）是仅有的框架耦合处，装配集中在 `config/AppConfig`（`CommandLineApp` 只引用 Spring AI 的异常类型做错误提示）
 
 ## 功能
 
@@ -64,15 +68,34 @@ java -jar target/mark-reader-0.1.0.jar
 
 已实现（v0.2）：
 
-- [x] 书摘智能摘要：把一本书的全部书摘交给模型，生成 3–5 句归纳（CLI 菜单第 5 项）
+- [x] 书摘智能摘要：把一本书的全部书摘交给模型，生成 3–5 句归纳（CLI 菜单第 5 项 / `POST /api/summaries`）
 - [x] 超时降级：主调用限时 3 秒，超时或服务不可用自动回退到本地摘要，用户侧不被阻塞
+- [x] 语义检索：问题描述 → BGE-M3 向量 → 与每本书一个向量算余弦，返回 Top-K（CLI 菜单第 6 项 / `GET /api/search`）
+- [x] HTTP 接口（4 个）：书籍列表、某书书摘、书摘摘要、语义检索；`BookNotFound` → 404、`ValidationException` → 400
+- [x] 语义检索评测：12 条（10 正 + 2 负），Top-5 10/10、Top-1 9/10（见下方「语义检索评测」）
 
 规划中：
 
+- [ ] Embedding 不可用映射为 503（当前返回 500）
+- [ ] Redis 缓存（Cache Aside）、前端页面
+- [ ] 多用户数据隔离（索引为进程内全局共享，检索后按用户过滤）、鉴权
+- [ ] Web 层自动化测试、部署与压测数字
 - [ ] 删除与编辑书籍、删除书摘
 - [ ] 书摘导出（Markdown / CSV）
-- [ ] 全文检索与标签筛选
+- [ ] 关键词全文检索与标签筛选（语义检索已有，关键词路未做）
 - [ ] 存储层新增 MySQL 实现（`Repository` 接口已预留，业务代码无需改动）
+
+## HTTP 接口（v0.2 初版）
+
+| 方法 | 路径 | 参数 | 返回 |
+| --- | --- | --- | --- |
+| GET | `/api/books` | — | 全部书籍（JSON 数组） |
+| GET | `/api/books/{bookId}/excerpts` | 路径 `bookId` | 该书书摘列表；书不存在 → 404 |
+| POST | `/api/summaries` | 请求体 `{"bookId": 1}` | `{"summary": "..."}` |
+| GET | `/api/search` | `q`（必填）、`topK`（默认 5） | `[{"title":"...","score":0.61}]`，按相似度降序 |
+
+异常映射在 `web/GlobalExceptionHandler`：`BookNotFoundException` → 404，`ValidationException` → 400；
+`EmbeddingUnavailableException` 尚未映射，缺 key 时检索目前返回 500（已列入规划）。
 
 ## 环境要求
 
@@ -125,24 +148,34 @@ chcp 65001
 
 ```
 src/main/java/com/mark/reader/
-├─ Main.java                    程序入口：启动容器、取出 CommandLineApp 并运行
-├─ config/                      装配层（全项目唯一与框架耦合的地方）
-│  └─ AppConfig.java            @EnableAutoConfiguration + 全部 @Bean
+├─ Main.java                    程序入口：启动容器、取出 CommandLineApp 并运行（同时启动 Tomcat）
+├─ config/                      装配层（全项目与框架耦合的集中处，others 只在这里出现）
+│  ├─ AppConfig.java            @EnableAutoConfiguration + @Import + 全部 @Bean（含 4 个控制器）
+│  ├─ RestClientConfig.java     自定义 RestClient.Builder：connect 3s / read 10s
+│  └─ EmbeddingConfig.java      向量化客户端；缺 key 时给 UnavailableEmbeddingClient（启动不抛异常）
 ├─ cli/                         交互层：菜单、输入输出
 │  ├─ ConsoleIO.java            输入输出接口（便于测试替换）
 │  ├─ ConsoleIOImpl.java        控制台实现，含输入编码自动判定
 │  ├─ Utf8.java                 UTF-8 字节序列校验（编码判定的依据）
 │  └─ CommandLineApp.java       菜单主循环与功能分发
+├─ web/                         HTTP 接口层（v0.2 初版）
+│  ├─ BookController.java       GET /api/books、GET /api/books/{bookId}/excerpts
+│  ├─ SummaryController.java    POST /api/summaries
+│  ├─ SearchController.java     GET /api/search?q=&topK=
+│  └─ GlobalExceptionHandler.java  404 / 400 映射（EmbeddingUnavailableException 尚未映射）
 ├─ service/                     业务层：校验与业务规则
 │  ├─ BookService.java
 │  ├─ ExcerptService.java
 │  ├─ StatisticsService.java
-│  └─ SummaryService.java       取书摘 → 拼文本 → 交给摘要生成器
-├─ ai/                          摘要生成（端口 + 两种实现，不含业务规则）
+│  ├─ SummaryService.java       取书摘 → 拼文本 → 交给摘要生成器
+│  └─ SemanticSearchService.java 懒建索引（每本书一个向量）→ 余弦相似度 → Top-K
+├─ ai/                          适配层：摘要生成 + 向量化（不含业务规则）
 │  ├─ SummaryGenerator.java     接口：String summarize(String)
 │  ├─ AiSummaryGenerator.java   模型适配器，失败时抛 SummaryUnavailableException
 │  ├─ LocalSummaryGenerator.java 本地兜底：截断原文，永不抛异常
-│  └─ FallbackSummaryGenerator.java 装饰器：限时调 primary，失败/超时降级
+│  ├─ FallbackSummaryGenerator.java 装饰器：限时调 primary，失败/超时降级
+│  ├─ EmbeddingClient.java      接口：embed / embedBatch
+│  └─ SiliconFlowEmbeddingClient.java  RestClient 直连硅基流动（BGE-M3，1024 维，16 条/批）
 ├─ repository/                  存储层
 │  ├─ BookRepository.java       接口
 │  ├─ ExcerptRepository.java    接口
@@ -156,7 +189,11 @@ src/main/java/com/mark/reader/
 └─ exception/                   业务异常
    ├─ ValidationException.java
    ├─ BookNotFoundException.java
-   └─ SummaryUnavailableException.java  标记「模型不可用，可以降级」
+   ├─ SummaryUnavailableException.java  标记「模型不可用，可以降级」
+   └─ EmbeddingUnavailableException.java 标记「向量化不可用」
+
+adr/                            架构决策记录（0001–0003 + README，进版本库）
+docs/                           个人笔记与排查记录（被 .gitignore 排除，不进版本库）
 ```
 
 ## 架构约定
@@ -171,12 +208,17 @@ src/main/java/com/mark/reader/
 ```mermaid
 flowchart TD
     CLI["cli 交互层<br/>菜单 · 输入输出 · 编码判定"]
-    SVC["service 业务层<br/>校验规则 · 统计口径"]
+    WEB["web 接口层<br/>4 个 REST 接口 · 404/400 映射"]
+    SVC["service 业务层<br/>校验规则 · 统计口径 · 摘要/检索编排"]
+    AI["ai 适配层<br/>摘要生成（DeepSeek）· 向量化（BGE-M3）"]
     REPO["repository 接口<br/>只定契约，不含实现"]
     FILE["file 实现（当前）<br/>TSV 文本持久化"]
     DB[("MySQL 实现（未做）<br/>新增类即可，业务零改动")]
-    
-    CLI --> SVC --> REPO
+
+    CLI --> SVC
+    WEB --> SVC
+    SVC --> REPO
+    SVC --> AI
     REPO --> FILE
     REPO -.-> DB
 ```
@@ -187,13 +229,13 @@ v0.1.0 是在系统学习 Spring 之前完成的，因此选择了零第三方�
 
 1. **依赖关系是显式的**：没有容器，每个类的依赖都写在构造器上，谁依赖谁一眼可见。用 `@Autowired` 时反而容易「注入了一堆，说不清用了哪些」。
 2. **存储边界先立住**：`repository` 先定接口再实现，现在换存储只需新增一个实现类、改 `AppConfig` 里的一个 `@Bean`。
-3. **业务逻辑没有被框架绑架**：`service` 层不依赖任何 Web 或 ORM 类型，将来接 Controller 只是「多一层调用」。
+3. **业务逻辑没有被框架绑架**：`service` 层不依赖任何 Web 或 ORM 类型；v0.2 接 `web` 包时已验证，Controller 只是「多一层调用」。
 
-代价同样明确：没有 Web 界面、没有并发处理、单机单用户。这些是 v0.2 及以后要补的，不是设计缺陷。
+代价同样明确：v0.1 没有 Web 界面、没有并发处理、单机单用户。v0.2 已在上面补了 `web` 层与 4 个 REST 接口（`service` 零改动，只是多一层调用），但**缓存、前端页面、多用户隔离仍未做**——这是当前边界，不是设计缺陷。
 
-**为什么现在不做 Web 版**：核心域（书籍 / 书摘 / 统计）的规则还在演进，过早包一层 Controller 会让每次改业务都跟着改接口。等规则稳定、且 v0.2 的 AI 摘要模块跑通后，再整体接入 Web 层——那时是一次完整改造，而不是两次半成品。
+**Web 层的接入时机**：原计划等 AI 摘要跑通后再整体接入；实际是在摘要治理与语义检索都落地之后才加的 `web` 包（`BookController` / `SummaryController` / `SearchController` + `GlobalExceptionHandler`），一次完成，不是两次半成品。
 
-## 已知边界（AI 摘要，v0.2 进行中）
+## 已知边界（v0.2 进行中）
 
 这一节记录**主动不做的**和**已知做不好的**，全部来自实际运行，不是设想。
 
@@ -234,24 +276,40 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 
 现: 三个降级分支各加一条 WARN：超时（带阈值毫秒数）、服务不可用（带 cause message）、被中断。
 
-### 4. 没有缓存
+### 4. 没有外部缓存（Redis）
 
-同一本书连续请求摘要会重复调用模型（重复计费）。计划按「书摘内容指纹」缓存，并在书摘增删时失效。
+同一本书连续请求摘要会重复调用模型（重复计费）；语义检索的向量索引只在**进程内存**里懒构建，重启后重建。
+计划按「书摘内容指纹」缓存摘要，并在书摘增删时失效（Cache Aside，尚未实现）。
 
-### 5. 评测级已有,尚未跑分
+### 5. 摘要评测集已有，尚未跑分（语义检索评测已跑分，见下节）
 
 `src/test/resources/summary-eval.tsv` 共 10 条，覆盖叙事、论述、技术、情感、中英混排五种类型，每条标注 3–5 个“读过原文才知道”的关键词。
 尚未实际运行，因为会消耗 API 额度。
 
 ### 6. 只支持单轮、非流式
 
-一次调用一次响应，没有多轮上下文、没有流式输出。CLI 场景够用，接 Web 层时再评估。
+一次调用一次响应，没有多轮上下文、没有流式输出。已接入的 `POST /api/summaries` 同样是一次返回全文。
 
 ### 7. 摘要输入受模型上下文长度限制(已修复)
 
 `SummaryService.truncate` 在拼接后截断到 8000 字符，末尾追加截断说明。
 截断位置会检查 `Character.isHighSurrogate`，避免把 emoji 劈成两半。
 按 token 预算分块摘要再合并的方案留到 v0.3。
+
+### 8. Web 层没有自动化测试
+
+4 个接口只做过手动验证（`GET /api/books`、`GET /api/books/999/excerpts` → 404 等），`src/test/java` 里没有 `web` 包测试。
+另外没有「启动容器」的冒烟测试：曾出现 `EmbeddingConfig` 漏 `@Import` 时 150 条测试全部通过、启动才失败的情况。
+
+### 9. Embedding 不可用尚未映射为 503
+
+`GlobalExceptionHandler` 只处理 `BookNotFoundException`（404）与 `ValidationException`（400）；
+缺 `SILICONFLOW_API_KEY` 调用 `/api/search` 时 `EmbeddingUnavailableException` 落到默认 500。
+不加 `@ExceptionHandler(Exception.class)` 兜底：那会吞掉 Spring 自带的 400。
+
+### 10. 单用户、无鉴权
+
+没有用户体系与登录，数据只有一份 `data/` 目录；语义检索索引全局共享，多用户场景需要按 userId 过滤（Top-K 相应放大）。
 
 
 ## 摘要质量评测
@@ -285,8 +343,12 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false
 
 ### 怎么跑
 
+```powershell
 $env:SILICONFLOW_API_KEY = "pk-..."
 mvn -B test -Dtest=SemanticSearchEvalTest
+```
+
+未设 `SILICONFLOW_API_KEY` 时该测试与 `EmbeddingSmokeTest` 自动跳过（`@EnabledIfEnvironmentVariable`）。
 
 ### 指标
 
@@ -363,10 +425,15 @@ id	bookId	content	page	tags	createdAt
 
 v0.2 的推进顺序（每一步都以「测试全绿 + 可手动验证」为完成标准）：
 
-1. 引入 Spring Boot 容器接管装配 —— 验收：`service` / `repository` 的 `git diff` 为空，132 个测试仍 0.1 秒级
+1. 引入 Spring Boot 容器接管装配 —— 验收：`service` / `repository` 的 `git diff` 为空，测试全绿（当前 151 条：149 执行 + 2 跳过）
 2. 摘要降级骨架（`SummaryGenerator` + 本地实现 + 装饰器）—— 验收：5 条纯 JUnit 用例，改坏实现能精确变红
 3. ChatModel 适配器 + `SummaryService` 拼装 —— 验收：错 key 走降级、真 key 出摘要
 4. CLI 入口（菜单第 5 项）—— 验收：能从菜单触发并看到结果
+5. 摘要治理补齐：两层超时（HTTP connect 3s / read 10s + 外层 3s `Future.get`）、降级 WARN 日志、线程池 `@PreDestroy` 关闭、8000 字符截断
+6. 语义检索：`EmbeddingClient` + 硅基流动 BGE-M3（`RestClient` 直连）+ 余弦 Top-K + 12 条评测（Top-5 10/10、Top-1 9/10）
+7. Web 化初版：4 个 REST 接口 + `GlobalExceptionHandler`（404 / 400）；`AppConfig` 逐一手工注册控制器
+
+当前待办见上方「功能 → 规划中」与「已知边界」。
 
 ## Troubleshooting
 
