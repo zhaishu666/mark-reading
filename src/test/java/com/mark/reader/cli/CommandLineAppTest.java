@@ -405,4 +405,18 @@ class CommandLineAppTest {
         assertTrue(io.output().contains("三体"));
     }
 
+    @Test
+    @DisplayName("菜单：打印全部 6 个功能项与退出项")
+    void menu_prints_all_options() {
+        FakeConsoleIO io = new FakeConsoleIO("0");
+
+        newApp(io).run();
+
+        String output = io.output();
+        for (String option : List.of("1. 添加书籍", "2. 记录书摘", "3. 按书查询书摘",
+                "4. 阅读统计", "5. AI 摘要", "6. 语义检索", "0. 退出")) {
+            assertTrue(output.contains(option), "菜单缺少选项: " + option);
+        }
+    }
+
 }

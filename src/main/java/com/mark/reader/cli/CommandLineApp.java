@@ -148,6 +148,7 @@ public class CommandLineApp {
         io.printLine("3. 按书查询书摘");
         io.printLine("4. 阅读统计");
         io.printLine("5. AI 摘要");
+        io.printLine("6. 语义检索");
         io.printLine("0. 退出");
     }
 
